@@ -1,7 +1,10 @@
 /* gznorm.c -- normalize a gzip stream
  * Copyright (C) 2018 Mark Adler
  * For conditions of distribution and use, see copyright notice in zlib.h
- * Version 1.0  7 Oct 2018  Mark Adler */
+ * Version 1.1  20 Dec 2026  Keep member state across input chunks
+ *
+ * 1.0  7 Oct 2018  First version
+ */
 
 // gznorm takes a gzip stream, potentially containing multiple members, and
 // converts it to a gzip stream with a single member. In addition the gzip
@@ -110,6 +113,16 @@ local int gzip_normalize(FILE *in, FILE *out, char **err) {
     unsigned long buf = 0;          // deflate stream bit buffer of num bits
     int num = 0;                    // number of bits in buf (at bottom)
 
+    // Member length, deflate-block bit position, and the gzip trailer are
+    // properties of the stream, not of one fread(). CHUNK is 16KB, so a
+    // member, a deflate block, or the 8-byte trailer routinely crosses a
+    // chunk boundary. These must keep their values across that boundary.
+    int prev = -1;                  // bits from the previous block already in
+                                    // buf, or -1 when not at a block boundary
+    unsigned long long memb = 0;    // uncompressed length of the current member
+    size_t tail = 0;                // trailer bytes read so far (0..8)
+    unsigned long part = 0;         // trailer bytes accumulated so far
+
     // Write a canonical gzip header (no mod time, file name, comment, extra
     // block, or extra flags, and OS is marked as unknown).
     fwrite("\x1f\x8b\x08\0\0\0\0\0\0\xff", 1, 10, out);
@@ -120,12 +133,6 @@ local int gzip_normalize(FILE *in, FILE *out, char **err) {
     do {
         // State inside this loop.
         unsigned char *put;         // next input buffer location to process
-        int prev;                   // number of bits from previous block in
-                                    // the bit buffer, or -1 if not at the
-                                    // start of a block
-        unsigned long long memb;    // uncompressed length of member
-        size_t tail;                // number of trailer bytes read (0..8)
-        unsigned long part;         // accumulated trailer component
 
         // Get the next chunk of input from in.
         unsigned char dat[CHUNK];
@@ -459,6 +466,7 @@ local int gzip_normalize(FILE *in, FILE *out, char **err) {
 }
 
 // Normalize the gzip stream on stdin, writing the result to stdout.
+#ifndef GZNORM_TEST
 int main(void) {
     // Avoid end-of-line conversions on evil operating systems.
     SET_BINARY_MODE(stdin);
@@ -472,3 +480,4 @@ int main(void) {
     free(err);
     return ret;
 }
+#endif
