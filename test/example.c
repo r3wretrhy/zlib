@@ -800,6 +800,52 @@ static void show_flags(uLong flags) {
     }
 }
 
+/* ===========================================================================
+ * Test deflateUsed() after Z_SYNC_FLUSH, Z_FULL_FLUSH, and stored blocks.
+ */
+static void test_deflate_used(void) {
+    static const int cases[][2] = {
+        {Z_DEFAULT_COMPRESSION, Z_SYNC_FLUSH},
+        {Z_DEFAULT_COMPRESSION, Z_FULL_FLUSH},
+        {Z_NO_COMPRESSION, Z_BLOCK}
+    };
+    unsigned i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        z_stream strm;
+        Byte out[128];
+        int err, bits = -1;
+
+        strm.zalloc = zalloc;
+        strm.zfree = zfree;
+        strm.opaque = (voidpf)0;
+
+        err = deflateInit2(&strm, cases[i][0], Z_DEFLATED, -15, 8,
+                           Z_DEFAULT_STRATEGY);
+        CHECK_ERR(err, "deflateInit2");
+
+        strm.next_in = (z_const Bytef *)hello;
+        strm.avail_in = (uInt)strlen(hello);
+        strm.next_out = out;
+        strm.avail_out = sizeof(out);
+
+        err = deflate(&strm, cases[i][1]);
+        CHECK_ERR(err, "deflate");
+
+        err = deflateUsed(&strm, &bits);
+        CHECK_ERR(err, "deflateUsed");
+        if (bits != 8) {
+            fprintf(stderr, "deflateUsed() returned %d, expected 8 (case %u)\n",
+                    bits, i);
+            exit(1);
+        }
+
+        err = deflateEnd(&strm);
+        if (err != Z_OK && err != Z_DATA_ERROR)
+            CHECK_ERR(err, "deflateEnd");
+    }
+}
+
 int main(int argc, char *argv[]) {
     Byte *compr, *uncompr;
     uLong uncomprLen = 20000;
@@ -823,6 +869,7 @@ int main(int argc, char *argv[]) {
     show_flags(flags);
     test_adler32();
     test_crc32();
+    test_deflate_used();
 
     compr    = (Byte*)calloc((uInt)comprLen, 1);
     uncompr  = (Byte*)calloc((uInt)uncomprLen, 1);
